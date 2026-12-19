@@ -72,11 +72,10 @@ const FileUpload = ({
             }
           }}
         >
-          <span className="file-upload__title">Click to upload your resume</span>
           <div className="file-upload__cloud-icon-wrap" aria-hidden="true">
             <svg
-              width="26"
-              height="26"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="none"
               stroke="#6495ED"
@@ -89,7 +88,11 @@ const FileUpload = ({
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
           </div>
-          <span className="file-upload__subtext">PDF only, maximum 3 MB</span>
+          <div className="file-upload__copy">
+            <span className="file-upload__title">Click to upload your resume</span>
+            <span className="file-upload__subtext">PDF only, max 3 MB</span>
+          </div>
+          <span className="file-upload__cta">Browse</span>
         </label>
       ) : (
         <div className="file-upload__selected">

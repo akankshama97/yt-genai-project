@@ -19,14 +19,85 @@ const isValidHttpUrl = (raw) => {
   }
 };
 
+const SAMPLE_PROMPTS = {
+  full: [
+    {
+      kicker: "System Design · Asked often",
+      quote:
+        "If an endpoint your team owns suddenly drops from 120ms to 2.4s in production, how do you isolate the root cause in the first 10 minutes?",
+      hint:
+        "Start with logs and metrics to rule out deploys, narrow to DB vs network vs CPU, check query plans and locks, then propose the smallest safe mitigation.",
+    },
+    {
+      kicker: "Engineering Trade-offs",
+      quote:
+        "Tell me about a time requirements shifted halfway through a sprint. How did you protect both the deadline and code quality?",
+      hint:
+        "Show early alignment with stakeholders, how you cut scope instead of cutting reliability, and what you communicated clearly.",
+    },
+    {
+      kicker: "Core Backend · High frequency",
+      quote:
+        "How would you keep a payment or order-creation API safe when a client retries the same request after a network timeout?",
+      hint:
+        "Walk through idempotency keys, unique DB constraints, atomic transactions, and returning the original response cleanly.",
+    },
+  ],
+  voice: [
+    {
+      kicker: "Live Voice · Opening round",
+      quote:
+        "Give me a 60-second walkthrough of your strongest project — what broke during development, and what would you redesign today?",
+      hint:
+        "Speak naturally. The AI tutor tracks pacing and filler words, listens for ownership, and jumps in with follow-up cross-questions.",
+    },
+    {
+      kicker: "Live Voice · Follow-up",
+      quote:
+        "You mentioned using caching and indexing there — which query got faster, and how did you invalidate stale data?",
+      hint:
+        "Tie every tool you mention to a real reason, a measurable gain, and one trade-off you consciously accepted.",
+    },
+    {
+      kicker: "Live Voice · Debugging",
+      quote:
+        "Walk me through the trickiest bug you fixed recently as if we are pair-debugging on a call.",
+      hint:
+        "Keep it crisp: symptom → hypothesis → tool/log that proved it → fix → regression safeguard you added afterward.",
+    },
+  ],
+  project: [
+    {
+      kicker: "Project Review · Architecture",
+      quote:
+        "Trace a single request through your repository from UI event to database write. If traffic jumped 100x, what fails first?",
+      hint:
+        "Reference your real folders, middleware, schema indexes, and external API calls — interviewers spot copy-pasted projects instantly.",
+    },
+    {
+      kicker: "Project Review · Security",
+      quote:
+        "Where do tokens, user inputs, and third-party API keys flow in your app, and what stops someone from abusing them?",
+      hint:
+        "Cover HttpOnly cookies or auth checks, schema validation, rate limits, env secrets, and ownership checks per record.",
+    },
+    {
+      kicker: "Project Review · Decisions",
+      quote:
+        "Why did you pick this stack over the obvious alternative, and what technical debt did that choice leave behind?",
+      hint:
+        "Compare honestly on iteration speed, data model fit, scalability, and what you'd prioritize in v2.",
+    },
+  ],
+};
+
 const Home = () => {
   const navigate = useNavigate();
   const { loading, generateReport, generateFromProject } = useInterview();
 
-  // "full" = Full Interview Prep (JD + About + Resume + Optional Project Link)
-  // "voice" = Live AI Voice Tutor (Role + About + Resume -> straight into voice interview!)
-  // "project" = Quick Project Link Prep (GitHub / Live URL -> 10 Project Qs + Topics)
+  // "full" | "voice" | "project"
   const [mode, setMode] = useState("full");
+  const [promptIndex, setPromptIndex] = useState(0);
 
   const [formData, setFormData] = useState({
     jobDescription: "",
@@ -44,8 +115,12 @@ const Home = () => {
   });
   const [hasSubmitted, setHasSubmitted] = useState(false);
 
+  const modePrompts = SAMPLE_PROMPTS[mode] || SAMPLE_PROMPTS.full;
+  const activePrompt = modePrompts[promptIndex % modePrompts.length];
+
   const handleModeSwitch = (nextMode) => {
     setMode(nextMode);
+    setPromptIndex(0);
     setHasSubmitted(false);
     setErrors({
       jobDescription: "",
@@ -54,6 +129,27 @@ const Home = () => {
       resume: "",
       general: "",
     });
+  };
+
+  const handleNextPrompt = () => {
+    setPromptIndex((prev) => (prev + 1) % modePrompts.length);
+  };
+
+  const handleHighlightAction = (action) => {
+    if (action === "voice") {
+      handleModeSwitch("voice");
+      setTimeout(() => document.getElementById("jobDescription")?.focus(), 60);
+    } else if (action === "project") {
+      handleModeSwitch("project");
+      setTimeout(() => document.getElementById("projectLinks")?.focus(), 60);
+    } else {
+      handleModeSwitch("full");
+      setTimeout(() => {
+        document
+          .getElementById("resume-step")
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    }
   };
 
   const handleChange = (e) => {
@@ -130,10 +226,12 @@ const Home = () => {
     } else if (mode === "voice") {
       const trimmedJob = formData.jobDescription.trim();
       if (!trimmedJob) {
-        newErrors.jobDescription = "Please enter your target role or job description (e.g., MERN Stack Developer).";
+        newErrors.jobDescription =
+          "Please enter your target role or job description (e.g., MERN Stack Developer).";
         isValid = false;
       } else if (trimmedJob.length < 3) {
-        newErrors.jobDescription = "Please enter at least 3 characters for your target role.";
+        newErrors.jobDescription =
+          "Please enter at least 3 characters for your target role.";
         isValid = false;
       }
 
@@ -142,7 +240,8 @@ const Home = () => {
         newErrors.selfDescription = "Please tell the AI tutor a bit about yourself.";
         isValid = false;
       } else if (trimmedSelf.length < 10) {
-        newErrors.selfDescription = "Please write at least 10 characters about yourself.";
+        newErrors.selfDescription =
+          "Please write at least 10 characters about yourself.";
         isValid = false;
       }
 
@@ -234,129 +333,221 @@ const Home = () => {
   return (
     <AppLayout>
       <div className="home-grid">
-        {/* LEFT COLUMN: Spacious Hero & Minimal Sample Question */}
+        {/* LEFT COLUMN: Developer-Grade Hero + Interactive Prompt & Mode Cards */}
         <section className="home-intro" aria-labelledby="intro-heading">
           <div className="home-intro__header">
             <span className="home-intro__badge">
-              AI INTERVIEW PREPARATION
+              <span className="home-intro__badge-dot" aria-hidden="true" />
+              AI Interview Workspace
             </span>
 
             <h1 id="intro-heading" className="home-intro__title">
-              Prepare for your next interview
+              Walk into every interview ready.
             </h1>
 
             <p className="home-intro__subtext">
-              Upload your resume, paste a job description, or drop a GitHub / live
-              project link. Get 10 important questions per topic, project deep-dive
-              questions, and an honest resume strength score.
+              Run a live mock round with an AI voice tutor, turn any GitHub repo
+              into deep-dive project questions, and see honestly how strong your
+              resume really is.
             </p>
           </div>
 
-          {/* Sample Question Card */}
+          {/* Interactive Sample Prompt Card */}
           <div className="sample-card">
             <div className="sample-card__header">
-              <span className="sample-card__icon" aria-hidden="true">
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#6495ED"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 2a6 6 0 0 0-6 6c0 2.22 1.2 4.15 3 5.19V17a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-3.81c1.8-1.04 3-2.97 3-5.19a6 6 0 0 0-6-6z" />
-                  <line x1="9" y1="21" x2="15" y2="21" />
+              <div className="sample-card__header-left">
+                <span className="sample-card__icon" aria-hidden="true">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 2a6 6 0 0 0-6 6c0 2.22 1.2 4.15 3 5.19V17a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-3.81c1.8-1.04 3-2.97 3-5.19a6 6 0 0 0-6-6z" />
+                    <line x1="9" y1="21" x2="15" y2="21" />
+                  </svg>
+                </span>
+                <span className="sample-card__kicker">{activePrompt.kicker}</span>
+              </div>
+
+              <button
+                type="button"
+                className="sample-card__next-btn"
+                onClick={handleNextPrompt}
+                aria-label="Show another sample interview question"
+              >
+                <span>Next prompt</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
                 </svg>
-              </span>
-              <span className="sample-card__kicker">SAMPLE QUESTION</span>
+              </button>
             </div>
 
-            <p className="sample-card__quote">
-              {mode === "voice"
-                ? `"Hi! I'm your AI Interview Tutor. Based on your resume and role, let's start: tell me about one project you built and the hardest bug you solved."`
-                : mode === "project"
-                ? `"Walk me through the end-to-end architecture of your project. If it got 100x more users tomorrow, what would break first?"`
-                : `"Tell me about a time when the project requirements changed midway through. How did you handle scope and timelines?"`}
+            <p className="sample-card__quote" key={`${mode}-${promptIndex}`}>
+              &ldquo;{activePrompt.quote}&rdquo;
             </p>
 
             <div className="sample-card__hint">
-              <span className="sample-card__hint-title">What a strong answer includes:</span>
-              <p className="sample-card__hint-text">
-                {mode === "voice"
-                  ? "Speak naturally for 45–90 seconds. The AI tutor listens live, counts filler words, asks follow-up questions, and scores every answer."
-                  : mode === "project"
-                  ? "Data flow from UI to database, real bottlenecks (queries, caching, rate limits), and specific scaling trade-offs based on your stack."
-                  : "How you communicated early with stakeholders, evaluated trade-offs between delivery and scope, and maintained engineering quality."}
-              </p>
+              <div className="sample-card__hint-top">
+                <span className="sample-card__hint-title">What interviewers listen for</span>
+                <span className="sample-card__pager">
+                  {(promptIndex % modePrompts.length) + 1}/{modePrompts.length}
+                </span>
+              </div>
+              <p className="sample-card__hint-text">{activePrompt.hint}</p>
             </div>
           </div>
 
-          {/* Highlight Pills */}
-          <div className="home-highlights">
-            <div className="home-highlight-item">
-              <span className="home-highlight-item__num">Voice</span>
-              <span className="home-highlight-item__label">
-                Live AI tutor voice mock interview
-              </span>
-            </div>
-            <div className="home-highlight-item">
-              <span className="home-highlight-item__num">10 Qs</span>
-              <span className="home-highlight-item__label">
-                Project links & every core topic
-              </span>
-            </div>
-            <div className="home-highlight-item">
-              <span className="home-highlight-item__num">Score</span>
-              <span className="home-highlight-item__label">
-                Honest resume strength & weak-point audit
-              </span>
-            </div>
+          {/* Interactive Capability Cards (click to switch mode & focus) */}
+          <div className="home-highlights" role="group" aria-label="Quick start features">
+            <button
+              type="button"
+              className={`home-highlight-item ${
+                mode === "voice" ? "home-highlight-item--active" : ""
+              }`}
+              onClick={() => handleHighlightAction("voice")}
+            >
+              <div className="home-highlight-item__top">
+                <div className="home-highlight-item__icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="23" />
+                  </svg>
+                </div>
+                <span className="home-highlight-item__tag">Live</span>
+              </div>
+              <div className="home-highlight-item__text">
+                <span className="home-highlight-item__title">Voice Mock Interview</span>
+                <span className="home-highlight-item__label">
+                  Spoken Q&amp;A, filler-word tracking &amp; follow-ups
+                </span>
+              </div>
+              <span className="home-highlight-item__cta">Try voice &rarr;</span>
+            </button>
+
+            <button
+              type="button"
+              className={`home-highlight-item ${
+                mode === "project" ? "home-highlight-item--active" : ""
+              }`}
+              onClick={() => handleHighlightAction("project")}
+            >
+              <div className="home-highlight-item__top">
+                <div className="home-highlight-item__icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="16 18 22 12 16 6" />
+                    <polyline points="8 6 2 12 8 18" />
+                  </svg>
+                </div>
+                <span className="home-highlight-item__tag">10 / topic</span>
+              </div>
+              <div className="home-highlight-item__text">
+                <span className="home-highlight-item__title">Repo &amp; Topic Deep-Dive</span>
+                <span className="home-highlight-item__label">
+                  10 sharp questions per link &amp; every core topic
+                </span>
+              </div>
+              <span className="home-highlight-item__cta">Paste link &rarr;</span>
+            </button>
+
+            <button
+              type="button"
+              className={`home-highlight-item ${
+                mode === "full" ? "home-highlight-item--active" : ""
+              }`}
+              onClick={() => handleHighlightAction("resume")}
+            >
+              <div className="home-highlight-item__top">
+                <div className="home-highlight-item__icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <polyline points="9 15 11 17 15 13" />
+                  </svg>
+                </div>
+                <span className="home-highlight-item__tag">0–100</span>
+              </div>
+              <div className="home-highlight-item__text">
+                <span className="home-highlight-item__title">Resume Strength Audit</span>
+                <span className="home-highlight-item__label">
+                  ATS score, weak spots, missing proof &amp; fixes
+                </span>
+              </div>
+              <span className="home-highlight-item__cta">Check score &rarr;</span>
+            </button>
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Minimalist Vertical Stepper Form Card */}
+        {/* RIGHT COLUMN: Clean Vertical Stepper Card */}
         <section aria-label="Interview configuration form">
           <div className="home-stepper-card">
-            {/* Mode Switcher */}
-            <div className="mode-switcher" role="tablist" aria-label="Preparation mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "full"}
-                className={`mode-switcher__btn ${
-                  mode === "full" ? "mode-switcher__btn--active" : ""
-                }`}
-                onClick={() => handleModeSwitch("full")}
-                disabled={loading}
-              >
-                Full Prep
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "voice"}
-                className={`mode-switcher__btn ${
-                  mode === "voice" ? "mode-switcher__btn--active" : ""
-                }`}
-                onClick={() => handleModeSwitch("voice")}
-                disabled={loading}
-              >
-                AI Voice Tutor
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "project"}
-                className={`mode-switcher__btn ${
-                  mode === "project" ? "mode-switcher__btn--active" : ""
-                }`}
-                onClick={() => handleModeSwitch("project")}
-                disabled={loading}
-              >
-                Project Link
-              </button>
+            <div className="home-stepper-card__top">
+              <div className="mode-switcher" role="tablist" aria-label="Preparation mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "full"}
+                  className={`mode-switcher__btn ${
+                    mode === "full" ? "mode-switcher__btn--active" : ""
+                  }`}
+                  onClick={() => handleModeSwitch("full")}
+                  disabled={loading}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <line x1="7" y1="9" x2="17" y2="9" />
+                    <line x1="7" y1="13" x2="14" y2="13" />
+                  </svg>
+                  <span>Full Prep</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "voice"}
+                  className={`mode-switcher__btn ${
+                    mode === "voice" ? "mode-switcher__btn--active" : ""
+                  }`}
+                  onClick={() => handleModeSwitch("voice")}
+                  disabled={loading}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  </svg>
+                  <span>Voice Tutor</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "project"}
+                  className={`mode-switcher__btn ${
+                    mode === "project" ? "mode-switcher__btn--active" : ""
+                  }`}
+                  onClick={() => handleModeSwitch("project")}
+                  disabled={loading}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                  </svg>
+                  <span>Project Link</span>
+                </button>
+              </div>
+              <p className="mode-switcher__caption">
+                {mode === "voice"
+                  ? "Enter your role & profile, then practice live in voice with an AI interviewer."
+                  : mode === "project"
+                  ? "Paste a GitHub repo or live link to get 10 project-specific interview questions."
+                  : "Get 10 important questions per topic, project Qs, and an honest resume strength score."}
+              </p>
             </div>
 
             <form className="home-form" onSubmit={handleSubmit} noValidate>
@@ -373,25 +564,25 @@ const Home = () => {
                         <label htmlFor="projectLinks" className="stepper-step__label">
                           Project link(s)
                         </label>
-                        <span className="stepper-step__status">Required</span>
+                        <span className="stepper-pill stepper-pill--required">Required</span>
                       </div>
                       <textarea
                         id="projectLinks"
                         name="projectLinks"
-                        rows={4}
-                        placeholder={"Paste GitHub repo or live deployed link(s), one per line:\nhttps://github.com/username/my-project\nhttps://my-project.vercel.app"}
+                        rows={3}
+                        placeholder={"https://github.com/username/my-project\nhttps://my-project.vercel.app"}
                         value={formData.projectLinks}
                         onChange={handleChange}
                         disabled={loading}
                         aria-invalid={Boolean(hasSubmitted && errors.projectLinks)}
-                        className={`stepper-step__textarea ${
+                        className={`stepper-step__textarea stepper-step__textarea--compact ${
                           hasSubmitted && errors.projectLinks
                             ? "stepper-step__textarea--error"
                             : ""
                         }`}
                       />
                       <p className="stepper-step__helper">
-                        Supports public GitHub repositories (reads README, languages & files) and live websites. Up to 5 links.
+                        Public GitHub repos (reads README, languages &amp; files) or live URLs. Up to 5 links.
                       </p>
                       {hasSubmitted && errors.projectLinks && (
                         <p className="stepper-step__error-text" role="alert">
@@ -401,7 +592,7 @@ const Home = () => {
                     </div>
                   </div>
 
-                  {/* Step 2: Optional Context */}
+                  {/* Step 2: Notes */}
                   <div className="stepper-step">
                     <div className="stepper-step__timeline">
                       <div className="stepper-step__badge">2</div>
@@ -412,15 +603,13 @@ const Home = () => {
                         <label htmlFor="selfDescription" className="stepper-step__label">
                           Project notes / your role
                         </label>
-                        <span className="stepper-step__status stepper-step__status--optional">
-                          Optional
-                        </span>
+                        <span className="stepper-pill stepper-pill--optional">Optional</span>
                       </div>
                       <textarea
                         id="selfDescription"
                         name="selfDescription"
-                        rows={3}
-                        placeholder="e.g., Built the backend auth & payment API, preparing for Full Stack Developer interviews..."
+                        rows={2}
+                        placeholder="e.g., Built auth, REST APIs, and payments — preparing for Full Stack interviews..."
                         value={formData.selfDescription}
                         onChange={handleChange}
                         disabled={loading}
@@ -429,7 +618,7 @@ const Home = () => {
                     </div>
                   </div>
 
-                  {/* Step 3: Optional Resume */}
+                  {/* Step 3: Resume */}
                   <div className="stepper-step">
                     <div className="stepper-step__timeline">
                       <div className="stepper-step__badge">3</div>
@@ -437,11 +626,9 @@ const Home = () => {
                     <div className="stepper-step__content">
                       <div className="stepper-step__header">
                         <label htmlFor="resume" className="stepper-step__label">
-                          Resume (for strength analysis)
+                          Resume (PDF)
                         </label>
-                        <span className="stepper-step__status stepper-step__status--optional">
-                          Optional
-                        </span>
+                        <span className="stepper-pill stepper-pill--optional">Optional</span>
                       </div>
                       <FileUpload
                         id="resume"
@@ -459,7 +646,7 @@ const Home = () => {
                 </div>
               ) : (
                 <div className="stepper-steps-wrapper">
-                  {/* Step 1: Job Description */}
+                  {/* Step 1: Role / Job Description */}
                   <div className="stepper-step">
                     <div className="stepper-step__timeline">
                       <div className="stepper-step__badge">1</div>
@@ -470,12 +657,12 @@ const Home = () => {
                         <label htmlFor="jobDescription" className="stepper-step__label">
                           {mode === "voice" ? "Target role / job description" : "Job description"}
                         </label>
-                        <span className="stepper-step__status">Required</span>
+                        <span className="stepper-pill stepper-pill--required">Required</span>
                       </div>
                       <textarea
                         id="jobDescription"
                         name="jobDescription"
-                        rows={mode === "voice" ? 3 : 4}
+                        rows={3}
                         placeholder={
                           mode === "voice"
                             ? "e.g., Full Stack Developer (React, Node.js, MongoDB) — or paste the full JD..."
@@ -510,12 +697,12 @@ const Home = () => {
                         <label htmlFor="selfDescription" className="stepper-step__label">
                           About you
                         </label>
-                        <span className="stepper-step__status">Required</span>
+                        <span className="stepper-pill stepper-pill--required">Required</span>
                       </div>
                       <textarea
                         id="selfDescription"
                         name="selfDescription"
-                        rows={4}
+                        rows={3}
                         placeholder="Summarize your core skills, recent projects, and work experience..."
                         value={formData.selfDescription}
                         onChange={handleChange}
@@ -535,7 +722,7 @@ const Home = () => {
                     </div>
                   </div>
 
-                  {/* Step 3: Resume */}
+                  {/* Step 3: Project Link(s) — moved to 3rd */}
                   <div className="stepper-step">
                     <div className="stepper-step__timeline">
                       <div className="stepper-step__badge">3</div>
@@ -543,12 +730,56 @@ const Home = () => {
                     </div>
                     <div className="stepper-step__content">
                       <div className="stepper-step__header">
-                        <label htmlFor="resume" className="stepper-step__label">
-                          Resume (PDF for strength audit)
+                        <label htmlFor="projectLinks" className="stepper-step__label">
+                          Project link(s)
                         </label>
-                        <span className="stepper-step__status stepper-step__status--optional">
-                          Optional
+                        <span className="stepper-pill stepper-pill--optional">Optional</span>
+                      </div>
+                      <div className="stepper-link-input-wrap">
+                        <span className="stepper-link-icon" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                          </svg>
                         </span>
+                        <input
+                          id="projectLinks"
+                          name="projectLinks"
+                          type="text"
+                          placeholder="https://github.com/user/repo or live demo link"
+                          value={formData.projectLinks}
+                          onChange={handleChange}
+                          disabled={loading}
+                          aria-invalid={Boolean(hasSubmitted && errors.projectLinks)}
+                          className={`stepper-step__input ${
+                            hasSubmitted && errors.projectLinks
+                              ? "stepper-step__textarea--error"
+                              : ""
+                          }`}
+                        />
+                      </div>
+                      <p className="stepper-step__helper">
+                        GitHub repo or live URL (comma-separate multiple links for 10 project Qs).
+                      </p>
+                      {hasSubmitted && errors.projectLinks && (
+                        <p className="stepper-step__error-text" role="alert">
+                          {errors.projectLinks}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 4: Resume (PDF) — moved to 4th */}
+                  <div className="stepper-step" id="resume-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">4</div>
+                    </div>
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="resume" className="stepper-step__label">
+                          Resume (PDF)
+                        </label>
+                        <span className="stepper-pill stepper-pill--optional">Optional</span>
                       </div>
                       <FileUpload
                         id="resume"
@@ -563,50 +794,9 @@ const Home = () => {
                       />
                     </div>
                   </div>
-
-                  {/* Step 4: Project Link(s) */}
-                  <div className="stepper-step">
-                    <div className="stepper-step__timeline">
-                      <div className="stepper-step__badge">4</div>
-                    </div>
-                    <div className="stepper-step__content">
-                      <div className="stepper-step__header">
-                        <label htmlFor="projectLinks" className="stepper-step__label">
-                          Project link(s)
-                        </label>
-                        <span className="stepper-step__status stepper-step__status--optional">
-                          Optional
-                        </span>
-                      </div>
-                      <textarea
-                        id="projectLinks"
-                        name="projectLinks"
-                        rows={2}
-                        placeholder="Paste GitHub repo or live demo URL(s) to get 10 project-specific questions..."
-                        value={formData.projectLinks}
-                        onChange={handleChange}
-                        disabled={loading}
-                        aria-invalid={Boolean(hasSubmitted && errors.projectLinks)}
-                        className={`stepper-step__textarea stepper-step__textarea--compact ${
-                          hasSubmitted && errors.projectLinks
-                            ? "stepper-step__textarea--error"
-                            : ""
-                        }`}
-                      />
-                      <p className="stepper-step__helper">
-                        GitHub repos or live URLs (separate multiple links with a comma or new line).
-                      </p>
-                      {hasSubmitted && errors.projectLinks && (
-                        <p className="stepper-step__error-text" role="alert">
-                          {errors.projectLinks}
-                        </p>
-                      )}
-                    </div>
-                  </div>
                 </div>
               )}
 
-              {/* General Submission Error */}
               {errors.general && (
                 <Alert variant="danger">{errors.general}</Alert>
               )}
