@@ -124,19 +124,91 @@
   margin: 0;
 }
 
+/* ── Highlight Strip under Sample Card ──────────────────────────────────── */
+.home-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.home-highlight-item {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.home-highlight-item__num {
+  font-size: 16px;
+  font-weight: 700;
+  color: #6495ED;
+  letter-spacing: -0.01em;
+}
+
+.home-highlight-item__label {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #64748B;
+}
+
 /* ── Right Column: Minimalist Vertical Stepper Form Card ─────────────────── */
 .home-stepper-card {
   background-color: #FFFFFF;
   border: 1px solid rgba(226, 232, 240, 0.8);
   border-radius: 16px; /* rounded-2xl */
   box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.04), 0 10px 24px -4px rgba(15, 23, 42, 0.06); /* shadow-md */
-  padding: 32px; /* p-8 */
+  padding: 28px 32px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ── Mode Switcher Tabs ─────────────────────────────────────────────────── */
+.mode-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  background-color: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+}
+
+.mode-switcher__btn {
+  border: none;
+  background: transparent;
+  color: #64748B;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.mode-switcher__btn:hover:not(:disabled) {
+  color: #0F172A;
+}
+
+.mode-switcher__btn--active {
+  background-color: #FFFFFF;
+  color: #6495ED;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.mode-switcher__btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .home-form {
   display: flex;
   flex-direction: column;
-  gap: 28px; /* space-y-7 */
+  gap: 24px;
 }
 
 /* ── Vertical Stepper Timeline Layout ───────────────────────────────────── */
@@ -239,8 +311,12 @@
   font-size: 14px;
   line-height: 1.5;
   resize: vertical;
-  min-height: 110px;
+  min-height: 98px;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.stepper-step__textarea--compact {
+  min-height: 76px;
 }
 
 .stepper-step__textarea::placeholder {
@@ -304,6 +380,10 @@
 
   .home-intro__title {
     font-size: 30px;
+  }
+
+  .home-highlights {
+    grid-template-columns: 1fr;
   }
 
   .home-stepper-card {

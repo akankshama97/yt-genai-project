@@ -1,9 +1,14 @@
 const {
     generateInterviewReport,
+    generateProjectInterviewReport,
+    generateProjectQuestionsOnly,
+    generateTopicQuestions,
+    conductVoiceInterviewTurn,
     generateResumePdf,
     generateResumePdfWithPdfKit,
     evaluateAnswer,
 } = require("../services/ai.service");
+const { fetchMultipleProjects } = require("../services/project.service");
 const connectToDB = require("../config/database");
 
 const InterviewReport = require("../models/interviewReport.model");
@@ -47,6 +52,7 @@ async function generateInterViewReportController(req, res) {
         const {
             jobDescription,
             selfDescription,
+            projectLinks,
         } = req.body;
 
         if (!jobDescription?.trim()) {
@@ -64,10 +70,14 @@ async function generateInterViewReportController(req, res) {
         // Resume is OPTIONAL
         const resumeText = await extractResumeText(req.file);
 
+        // Project links are OPTIONAL — fetch context if provided
+        const { urls, projectContexts } = await fetchMultipleProjects(projectLinks);
+
         const aiReport = await generateInterviewReport({
             resume: resumeText,
             jobDescription: jobDescription.trim(),
             selfDescription: selfDescription.trim(),
+            projectContexts,
         });
 
         if (!aiReport) {
@@ -79,9 +89,12 @@ async function generateInterViewReportController(req, res) {
         const interviewReport =
             await InterviewReport.create({
                 user: req.user.id,
+                reportType: "interview",
                 resume: resumeText,
                 jobDescription: jobDescription.trim(),
                 selfDescription: selfDescription.trim(),
+                projectLinks: urls,
+                projectContexts,
                 ...aiReport,
             });
 
@@ -99,6 +112,195 @@ async function generateInterViewReportController(req, res) {
             message:
                 error?.message ||
                 "Something went wrong while generating interview.",
+        });
+    }
+}
+
+async function generateProjectReportController(req, res) {
+    try {
+        const {
+            projectLinks,
+            selfDescription = "",
+            jobDescription = "",
+        } = req.body;
+
+        const { urls, projectContexts } = await fetchMultipleProjects(projectLinks);
+        if (!urls.length) {
+            return res.status(400).json({
+                message: "Please enter at least one valid project link (e.g., https://github.com/user/repo or a live demo URL).",
+            });
+        }
+
+        const resumeText = await extractResumeText(req.file);
+
+        const aiReport = await generateProjectInterviewReport({
+            projectContexts,
+            selfDescription: selfDescription.trim(),
+            jobDescription: jobDescription.trim(),
+            resume: resumeText,
+        });
+
+        const interviewReport = await InterviewReport.create({
+            user: req.user.id,
+            reportType: "project",
+            resume: resumeText,
+            jobDescription: jobDescription.trim() || `Project-based interview preparation for ${projectContexts.map((p) => p.name || p.url).join(", ")}`,
+            selfDescription: selfDescription.trim(),
+            projectLinks: urls,
+            projectContexts,
+            ...aiReport,
+        });
+
+        return res.status(201).json({
+            message: "Project interview questions generated successfully.",
+            interviewReport,
+        });
+    } catch (error) {
+        console.error("GENERATE PROJECT REPORT ERROR:", error);
+        return res.status(500).json({
+            message: error?.message || "Something went wrong while analyzing your project link.",
+        });
+    }
+}
+
+async function addProjectLinksToReportController(req, res) {
+    try {
+        const { interviewId } = req.params;
+        const { projectLinks } = req.body;
+
+        const interviewReport = await InterviewReport.findOne({
+            _id: interviewId,
+            user: req.user.id,
+        });
+
+        if (!interviewReport) {
+            return res.status(404).json({
+                message: "Interview report not found.",
+            });
+        }
+
+        const { urls, projectContexts } = await fetchMultipleProjects(projectLinks);
+        if (!urls.length) {
+            return res.status(400).json({
+                message: "Please provide at least one valid http/https project URL.",
+            });
+        }
+
+        const { projectQuestions, detectedTopics } = await generateProjectQuestionsOnly({
+            projectContexts,
+            role: interviewReport.title || "Software Developer",
+            selfDescription: interviewReport.selfDescription || "",
+            jobDescription: interviewReport.jobDescription || "",
+        });
+
+        interviewReport.projectLinks = urls;
+        interviewReport.projectContexts = projectContexts;
+        interviewReport.projectQuestions = projectQuestions;
+        if (Array.isArray(detectedTopics) && detectedTopics.length) {
+            interviewReport.detectedTopics = [
+                ...new Set([...(interviewReport.detectedTopics || []), ...detectedTopics]),
+            ].slice(0, 10);
+        }
+
+        await interviewReport.save();
+
+        return res.status(200).json({
+            message: "Project questions generated successfully.",
+            interviewReport,
+        });
+    } catch (error) {
+        console.error("ADD PROJECT LINKS ERROR:", error);
+        return res.status(500).json({
+            message: error?.message || "Unable to analyze project links.",
+        });
+    }
+}
+
+async function getTopicQuestionsController(req, res) {
+    try {
+        const { interviewId } = req.params;
+        const { topic, forceRefresh } = req.body;
+
+        const cleanTopic = String(topic || "").trim();
+        if (!cleanTopic || cleanTopic.length < 2) {
+            return res.status(400).json({
+                message: "Please provide a valid topic name.",
+            });
+        }
+
+        const interviewReport = await InterviewReport.findOne({
+            _id: interviewId,
+            user: req.user.id,
+        });
+
+        if (!interviewReport) {
+            return res.status(404).json({
+                message: "Interview report not found.",
+            });
+        }
+
+        // Return cached 10 questions if already generated
+        if (!forceRefresh && Array.isArray(interviewReport.topicQuestions)) {
+            const existing = interviewReport.topicQuestions.find(
+                (group) => group.topic.toLowerCase() === cleanTopic.toLowerCase()
+            );
+            if (existing && existing.questions?.length >= 10) {
+                return res.status(200).json({
+                    message: "Topic questions fetched from cache.",
+                    topic: existing.topic,
+                    questions: existing.questions,
+                    interviewReport,
+                });
+            }
+        }
+
+        const result = await generateTopicQuestions({
+            topic: cleanTopic,
+            role: interviewReport.title || "Software Developer",
+            resume: interviewReport.resume || "",
+            selfDescription: interviewReport.selfDescription || "",
+            jobDescription: interviewReport.jobDescription || "",
+            projectContexts: interviewReport.projectContexts || [],
+        });
+
+        if (!Array.isArray(interviewReport.topicQuestions)) {
+            interviewReport.topicQuestions = [];
+        }
+
+        const idx = interviewReport.topicQuestions.findIndex(
+            (group) => group.topic.toLowerCase() === cleanTopic.toLowerCase()
+        );
+        const newEntry = {
+            topic: cleanTopic,
+            questions: result.questions,
+            generatedAt: new Date(),
+        };
+
+        if (idx >= 0) {
+            interviewReport.topicQuestions[idx] = newEntry;
+        } else {
+            interviewReport.topicQuestions.push(newEntry);
+        }
+
+        if (!Array.isArray(interviewReport.detectedTopics)) {
+            interviewReport.detectedTopics = [];
+        }
+        if (!interviewReport.detectedTopics.some((t) => t.toLowerCase() === cleanTopic.toLowerCase())) {
+            interviewReport.detectedTopics.push(cleanTopic);
+        }
+
+        await interviewReport.save();
+
+        return res.status(200).json({
+            message: "Topic questions generated successfully.",
+            topic: cleanTopic,
+            questions: result.questions,
+            interviewReport,
+        });
+    } catch (error) {
+        console.error("TOPIC QUESTIONS ERROR:", error);
+        return res.status(500).json({
+            message: error?.message || "Unable to generate topic questions.",
         });
     }
 }
@@ -260,8 +462,93 @@ async function evaluateAnswerController(req, res) {
     }
 }
 
+async function voiceInterviewTurnController(req, res) {
+    try {
+        const {
+            interviewId,
+            role,
+            resume,
+            selfDescription,
+            jobDescription,
+            history = [],
+            currentQuestion = "",
+            userAnswer = "",
+            questionNumber = 1,
+            totalQuestions = 5,
+            focus = "mixed",
+            fillerWords = 0,
+            durationSeconds = 0,
+            forceEnd = false,
+        } = req.body;
+
+        let report = null;
+        if (interviewId) {
+            report = await InterviewReport.findOne({
+                _id: interviewId,
+                user: req.user.id,
+            }).catch(() => null);
+        }
+
+        const resolvedFocus = ["mixed", "technical", "behavioral", "project"].includes(focus)
+            ? focus
+            : "mixed";
+
+        let availableQuestions = [];
+        if (report) {
+            if (resolvedFocus === "technical") {
+                availableQuestions = report.technicalQuestions || [];
+            } else if (resolvedFocus === "behavioral") {
+                availableQuestions = report.behavioralQuestions || [];
+            } else if (resolvedFocus === "project") {
+                availableQuestions = [
+                    ...(report.projectQuestions || []),
+                    ...(report.technicalQuestions || []).slice(0, 4),
+                ];
+            } else {
+                availableQuestions = [
+                    ...(report.technicalQuestions || []).slice(0, 4),
+                    ...(report.projectQuestions || []).slice(0, 3),
+                    ...(report.behavioralQuestions || []).slice(0, 4),
+                ];
+            }
+        }
+
+        const turn = await conductVoiceInterviewTurn({
+            role: role || report?.title || "Software Developer",
+            resume: resume ?? report?.resume ?? "",
+            selfDescription: selfDescription ?? report?.selfDescription ?? "",
+            jobDescription: jobDescription ?? report?.jobDescription ?? "",
+            projectContexts: report?.projectContexts || [],
+            history: Array.isArray(history) ? history : [],
+            currentQuestion: String(currentQuestion || ""),
+            userAnswer: String(userAnswer || ""),
+            questionNumber: Math.max(1, Number(questionNumber) || 1),
+            totalQuestions: Math.max(2, Math.min(12, Number(totalQuestions) || 5)),
+            focus: resolvedFocus,
+            fillerWords: Math.max(0, Number(fillerWords) || 0),
+            durationSeconds: Math.max(0, Number(durationSeconds) || 0),
+            availableQuestions,
+            forceEnd: Boolean(forceEnd),
+        });
+
+        return res.status(200).json({
+            message: "Voice interview turn completed.",
+            turn,
+        });
+    } catch (error) {
+        console.error("VOICE INTERVIEW TURN ERROR:", error);
+        return res.status(500).json({
+            message: error?.message || "Unable to process voice interview turn.",
+        });
+    }
+}
+
 module.exports = {
     generateInterViewReportController,
+    generateProjectReportController,
+    addProjectLinksToReportController,
+    getTopicQuestionsController,
+    voiceInterviewTurnController,
     getInterviewReportByIdController,
     getAllInterviewReportsController,
     generateResumePdfController,

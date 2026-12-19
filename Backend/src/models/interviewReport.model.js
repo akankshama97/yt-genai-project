@@ -47,6 +47,14 @@ const technicalQuestionSchema = new mongoose.Schema({
         type: String,
         required: [true, 'Answer is required']
     },
+    difficulty: {
+        type: String,
+        default: ''
+    },
+    topic: {
+        type: String,
+        default: ''
+    }
 }, {
     _id: false
 
@@ -63,10 +71,74 @@ const behavioralQuestionSchema = new mongoose.Schema({
     answer: {
         type: String,
         required: [true, 'Answer is required']
+    },
+    difficulty: {
+        type: String,
+        default: ''
     }
 }, {
     _id: false
 });
+
+const topicQuestionGroupSchema = new mongoose.Schema({
+    topic: {
+        type: String,
+        required: true
+    },
+    questions: [technicalQuestionSchema],
+    generatedAt: {
+        type: Date,
+        default: Date.now
+    }
+}, {
+    _id: false
+});
+
+const projectContextSchema = new mongoose.Schema({
+    url: { type: String, required: true },
+    type: { type: String, enum: ['github', 'website'], default: 'website' },
+    name: { type: String, default: '' },
+    description: { type: String, default: '' },
+    languages: [{ type: String }],
+    topics: [{ type: String }],
+    techStack: [{ type: String }],
+    fileTree: [{ type: String }],
+    readmeSnippet: { type: String, default: '' },
+    stars: { type: Number, default: 0 },
+    fetchedOk: { type: Boolean, default: false },
+    note: { type: String, default: '' }
+}, { _id: false });
+
+const resumeMetricSchema = new mongoose.Schema({
+    impactAndMetrics: { type: Number, min: 0, max: 100, default: 50 },
+    technicalDepth: { type: Number, min: 0, max: 100, default: 50 },
+    structureAndClarity: { type: Number, min: 0, max: 100, default: 50 },
+    atsCompatibility: { type: Number, min: 0, max: 100, default: 50 },
+    projectQuality: { type: Number, min: 0, max: 100, default: 50 }
+}, { _id: false });
+
+const resumeSectionAuditSchema = new mongoose.Schema({
+    section: { type: String, required: true },
+    status: { type: String, enum: ['strong', 'weak', 'missing'], required: true },
+    feedback: { type: String, default: '' }
+}, { _id: false });
+
+const resumeAnalysisSchema = new mongoose.Schema({
+    overallScore: { type: Number, min: 0, max: 100, default: 0 },
+    strengthLevel: {
+        type: String,
+        enum: ['Weak', 'Needs Improvement', 'Average', 'Strong', 'Very Strong'],
+        default: 'Average'
+    },
+    verdict: { type: String, default: '' },
+    hasResume: { type: Boolean, default: false },
+    metrics: { type: resumeMetricSchema, default: () => ({}) },
+    sectionAudit: [resumeSectionAuditSchema],
+    strongPoints: [{ type: String }],
+    weakPoints: [{ type: String }],
+    missingElements: [{ type: String }],
+    actionableTips: [{ type: String }]
+}, { _id: false });
 
 const skillGapSchema = new mongoose.Schema({
     skill: {
@@ -114,9 +186,15 @@ const analysisSchema = new mongoose.Schema({
 }, { _id: false });
 
 const interviewReportSchema = new mongoose.Schema({
+    reportType: {
+        type: String,
+        enum: ["interview", "project"],
+        default: "interview"
+    },
+
     jobDescription: {
         type: String,
-        required: true
+        default: ""
     },
 
     resume: {
@@ -129,6 +207,12 @@ const interviewReportSchema = new mongoose.Schema({
         default: ""
     },
 
+    projectLinks: [{
+        type: String
+    }],
+
+    projectContexts: [projectContextSchema],
+
     matchScore: {
         type: Number,
         min: 0,
@@ -140,9 +224,22 @@ const interviewReportSchema = new mongoose.Schema({
         default: null
     },
 
+    resumeAnalysis: {
+        type: resumeAnalysisSchema,
+        default: null
+    },
+
     technicalQuestions: [technicalQuestionSchema],
 
     behavioralQuestions: [behavioralQuestionSchema],
+
+    projectQuestions: [technicalQuestionSchema],
+
+    detectedTopics: [{
+        type: String
+    }],
+
+    topicQuestions: [topicQuestionGroupSchema],
 
     skillGaps: [skillGapSchema],
 

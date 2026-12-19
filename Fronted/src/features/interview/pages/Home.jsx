@@ -7,23 +7,54 @@ import Alert from "../../../components/ui/Alert";
 import { useInterview } from "../hooks/useInterview";
 import "../../../styles/home.css";
 
+const isValidHttpUrl = (raw) => {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return false;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const u = new URL(candidate);
+    return (u.protocol === "http:" || u.protocol === "https:") && u.hostname.includes(".");
+  } catch {
+    return false;
+  }
+};
+
 const Home = () => {
   const navigate = useNavigate();
-  const { loading, generateReport } = useInterview();
+  const { loading, generateReport, generateFromProject } = useInterview();
+
+  // "full" = Full Interview Prep (JD + About + Resume + Optional Project Link)
+  // "voice" = Live AI Voice Tutor (Role + About + Resume -> straight into voice interview!)
+  // "project" = Quick Project Link Prep (GitHub / Live URL -> 10 Project Qs + Topics)
+  const [mode, setMode] = useState("full");
 
   const [formData, setFormData] = useState({
     jobDescription: "",
     selfDescription: "",
+    projectLinks: "",
   });
 
   const [resume, setResume] = useState(null);
   const [errors, setErrors] = useState({
     jobDescription: "",
     selfDescription: "",
+    projectLinks: "",
     resume: "",
     general: "",
   });
   const [hasSubmitted, setHasSubmitted] = useState(false);
+
+  const handleModeSwitch = (nextMode) => {
+    setMode(nextMode);
+    setHasSubmitted(false);
+    setErrors({
+      jobDescription: "",
+      selfDescription: "",
+      projectLinks: "",
+      resume: "",
+      general: "",
+    });
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -75,29 +106,77 @@ const Home = () => {
     const newErrors = {
       jobDescription: "",
       selfDescription: "",
+      projectLinks: "",
       resume: errors.resume || "",
       general: "",
     };
     let isValid = true;
 
-    const trimmedJob = formData.jobDescription.trim();
-    if (!trimmedJob) {
-      newErrors.jobDescription = "Please enter the job description.";
-      isValid = false;
-    } else if (trimmedJob.length < 20) {
-      newErrors.jobDescription =
-        "Job description should contain at least 20 characters.";
-      isValid = false;
-    }
+    const rawLinks = formData.projectLinks
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
-    const trimmedSelf = formData.selfDescription.trim();
-    if (!trimmedSelf) {
-      newErrors.selfDescription = "Please tell us something about yourself.";
-      isValid = false;
-    } else if (trimmedSelf.length < 20) {
-      newErrors.selfDescription =
-        "About you should contain at least 20 characters.";
-      isValid = false;
+    if (mode === "project") {
+      if (!rawLinks.length) {
+        newErrors.projectLinks =
+          "Please paste at least one GitHub repository or live project URL.";
+        isValid = false;
+      } else if (!rawLinks.every(isValidHttpUrl)) {
+        newErrors.projectLinks =
+          "One or more project links look invalid. Example: https://github.com/user/project";
+        isValid = false;
+      }
+    } else if (mode === "voice") {
+      const trimmedJob = formData.jobDescription.trim();
+      if (!trimmedJob) {
+        newErrors.jobDescription = "Please enter your target role or job description (e.g., MERN Stack Developer).";
+        isValid = false;
+      } else if (trimmedJob.length < 3) {
+        newErrors.jobDescription = "Please enter at least 3 characters for your target role.";
+        isValid = false;
+      }
+
+      const trimmedSelf = formData.selfDescription.trim();
+      if (!trimmedSelf) {
+        newErrors.selfDescription = "Please tell the AI tutor a bit about yourself.";
+        isValid = false;
+      } else if (trimmedSelf.length < 10) {
+        newErrors.selfDescription = "Please write at least 10 characters about yourself.";
+        isValid = false;
+      }
+
+      if (rawLinks.length && !rawLinks.every(isValidHttpUrl)) {
+        newErrors.projectLinks =
+          "Please enter valid URLs (e.g. https://github.com/user/repo).";
+        isValid = false;
+      }
+    } else {
+      const trimmedJob = formData.jobDescription.trim();
+      if (!trimmedJob) {
+        newErrors.jobDescription = "Please enter the job description.";
+        isValid = false;
+      } else if (trimmedJob.length < 20) {
+        newErrors.jobDescription =
+          "Job description should contain at least 20 characters.";
+        isValid = false;
+      }
+
+      const trimmedSelf = formData.selfDescription.trim();
+      if (!trimmedSelf) {
+        newErrors.selfDescription = "Please tell us something about yourself.";
+        isValid = false;
+      } else if (trimmedSelf.length < 20) {
+        newErrors.selfDescription =
+          "About you should contain at least 20 characters.";
+        isValid = false;
+      }
+
+      if (rawLinks.length && !rawLinks.every(isValidHttpUrl)) {
+        newErrors.projectLinks =
+          "Please enter valid URLs (e.g. https://github.com/user/repo).";
+        isValid = false;
+      }
     }
 
     setErrors(newErrors);
@@ -113,14 +192,27 @@ const Home = () => {
     }
 
     try {
-      const data = await generateReport({
-        jobDescription: formData.jobDescription.trim(),
-        selfDescription: formData.selfDescription.trim(),
-        resumeFile: resume,
-      });
+      const data =
+        mode === "project"
+          ? await generateFromProject({
+              projectLinks: formData.projectLinks.trim(),
+              selfDescription: formData.selfDescription.trim(),
+              jobDescription: formData.jobDescription.trim(),
+              resumeFile: resume,
+            })
+          : await generateReport({
+              jobDescription: formData.jobDescription.trim(),
+              selfDescription: formData.selfDescription.trim(),
+              projectLinks: formData.projectLinks.trim(),
+              resumeFile: resume,
+            });
 
       if (data?.interviewReport?._id) {
-        navigate(`/interviews/${data.interviewReport._id}`);
+        const target =
+          mode === "voice"
+            ? `/interviews/${data.interviewReport._id}?tab=voice`
+            : `/interviews/${data.interviewReport._id}`;
+        navigate(target);
       } else {
         setErrors((prev) => ({
           ...prev,
@@ -145,24 +237,22 @@ const Home = () => {
         {/* LEFT COLUMN: Spacious Hero & Minimal Sample Question */}
         <section className="home-intro" aria-labelledby="intro-heading">
           <div className="home-intro__header">
-            {/* Eyebrow Pill: Soft #6495ED/15 pill badge */}
             <span className="home-intro__badge">
-              INTERVIEW PREPARATION
+              AI INTERVIEW PREPARATION
             </span>
 
-            {/* Heading: Large, crisp dark-slate heading */}
             <h1 id="intro-heading" className="home-intro__title">
               Prepare for your next interview
             </h1>
 
-            {/* Subtitle */}
             <p className="home-intro__subtext">
-              Paste the job description and share your background. You will get
-              role-specific questions and feedback on every answer.
+              Upload your resume, paste a job description, or drop a GitHub / live
+              project link. Get 10 important questions per topic, project deep-dive
+              questions, and an honest resume strength score.
             </p>
           </div>
 
-          {/* Sample Question Card: Clean white card */}
+          {/* Sample Question Card */}
           <div className="sample-card">
             <div className="sample-card__header">
               <span className="sample-card__icon" aria-hidden="true">
@@ -184,14 +274,44 @@ const Home = () => {
             </div>
 
             <p className="sample-card__quote">
-              "Tell me about a time when the project requirements changed midway through. How did you handle scope and timelines?"
+              {mode === "voice"
+                ? `"Hi! I'm your AI Interview Tutor. Based on your resume and role, let's start: tell me about one project you built and the hardest bug you solved."`
+                : mode === "project"
+                ? `"Walk me through the end-to-end architecture of your project. If it got 100x more users tomorrow, what would break first?"`
+                : `"Tell me about a time when the project requirements changed midway through. How did you handle scope and timelines?"`}
             </p>
 
             <div className="sample-card__hint">
               <span className="sample-card__hint-title">What a strong answer includes:</span>
               <p className="sample-card__hint-text">
-                How you communicated early with stakeholders, evaluated trade-offs between delivery and scope, and maintained engineering quality.
+                {mode === "voice"
+                  ? "Speak naturally for 45–90 seconds. The AI tutor listens live, counts filler words, asks follow-up questions, and scores every answer."
+                  : mode === "project"
+                  ? "Data flow from UI to database, real bottlenecks (queries, caching, rate limits), and specific scaling trade-offs based on your stack."
+                  : "How you communicated early with stakeholders, evaluated trade-offs between delivery and scope, and maintained engineering quality."}
               </p>
+            </div>
+          </div>
+
+          {/* Highlight Pills */}
+          <div className="home-highlights">
+            <div className="home-highlight-item">
+              <span className="home-highlight-item__num">Voice</span>
+              <span className="home-highlight-item__label">
+                Live AI tutor voice mock interview
+              </span>
+            </div>
+            <div className="home-highlight-item">
+              <span className="home-highlight-item__num">10 Qs</span>
+              <span className="home-highlight-item__label">
+                Project links & every core topic
+              </span>
+            </div>
+            <div className="home-highlight-item">
+              <span className="home-highlight-item__num">Score</span>
+              <span className="home-highlight-item__label">
+                Honest resume strength & weak-point audit
+              </span>
             </div>
           </div>
         </section>
@@ -199,115 +319,298 @@ const Home = () => {
         {/* RIGHT COLUMN: Minimalist Vertical Stepper Form Card */}
         <section aria-label="Interview configuration form">
           <div className="home-stepper-card">
+            {/* Mode Switcher */}
+            <div className="mode-switcher" role="tablist" aria-label="Preparation mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "full"}
+                className={`mode-switcher__btn ${
+                  mode === "full" ? "mode-switcher__btn--active" : ""
+                }`}
+                onClick={() => handleModeSwitch("full")}
+                disabled={loading}
+              >
+                Full Prep
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "voice"}
+                className={`mode-switcher__btn ${
+                  mode === "voice" ? "mode-switcher__btn--active" : ""
+                }`}
+                onClick={() => handleModeSwitch("voice")}
+                disabled={loading}
+              >
+                AI Voice Tutor
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "project"}
+                className={`mode-switcher__btn ${
+                  mode === "project" ? "mode-switcher__btn--active" : ""
+                }`}
+                onClick={() => handleModeSwitch("project")}
+                disabled={loading}
+              >
+                Project Link
+              </button>
+            </div>
+
             <form className="home-form" onSubmit={handleSubmit} noValidate>
-              <div className="stepper-steps-wrapper">
-                {/* Step 1: Job Description */}
-                <div className="stepper-step">
-                  <div className="stepper-step__timeline">
-                    <div className="stepper-step__badge">1</div>
-                    <div className="stepper-step__line" />
-                  </div>
-                  <div className="stepper-step__content">
-                    <div className="stepper-step__header">
-                      <label htmlFor="jobDescription" className="stepper-step__label">
-                        Job description
-                      </label>
-                      <span className="stepper-step__status">Required</span>
+              {mode === "project" ? (
+                <div className="stepper-steps-wrapper">
+                  {/* Step 1: Project Links */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">1</div>
+                      <div className="stepper-step__line" />
                     </div>
-                    <textarea
-                      id="jobDescription"
-                      name="jobDescription"
-                      rows={5}
-                      placeholder="Paste the role requirements, responsibilities, and qualifications..."
-                      value={formData.jobDescription}
-                      onChange={handleChange}
-                      disabled={loading}
-                      aria-invalid={Boolean(hasSubmitted && errors.jobDescription)}
-                      className={`stepper-step__textarea ${
-                        hasSubmitted && errors.jobDescription
-                          ? "stepper-step__textarea--error"
-                          : ""
-                      }`}
-                    />
-                    {hasSubmitted && errors.jobDescription && (
-                      <p className="stepper-step__error-text" role="alert">
-                        {errors.jobDescription}
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="projectLinks" className="stepper-step__label">
+                          Project link(s)
+                        </label>
+                        <span className="stepper-step__status">Required</span>
+                      </div>
+                      <textarea
+                        id="projectLinks"
+                        name="projectLinks"
+                        rows={4}
+                        placeholder={"Paste GitHub repo or live deployed link(s), one per line:\nhttps://github.com/username/my-project\nhttps://my-project.vercel.app"}
+                        value={formData.projectLinks}
+                        onChange={handleChange}
+                        disabled={loading}
+                        aria-invalid={Boolean(hasSubmitted && errors.projectLinks)}
+                        className={`stepper-step__textarea ${
+                          hasSubmitted && errors.projectLinks
+                            ? "stepper-step__textarea--error"
+                            : ""
+                        }`}
+                      />
+                      <p className="stepper-step__helper">
+                        Supports public GitHub repositories (reads README, languages & files) and live websites. Up to 5 links.
                       </p>
-                    )}
+                      {hasSubmitted && errors.projectLinks && (
+                        <p className="stepper-step__error-text" role="alert">
+                          {errors.projectLinks}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 2: Optional Context */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">2</div>
+                      <div className="stepper-step__line" />
+                    </div>
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="selfDescription" className="stepper-step__label">
+                          Project notes / your role
+                        </label>
+                        <span className="stepper-step__status stepper-step__status--optional">
+                          Optional
+                        </span>
+                      </div>
+                      <textarea
+                        id="selfDescription"
+                        name="selfDescription"
+                        rows={3}
+                        placeholder="e.g., Built the backend auth & payment API, preparing for Full Stack Developer interviews..."
+                        value={formData.selfDescription}
+                        onChange={handleChange}
+                        disabled={loading}
+                        className="stepper-step__textarea stepper-step__textarea--compact"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Step 3: Optional Resume */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">3</div>
+                    </div>
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="resume" className="stepper-step__label">
+                          Resume (for strength analysis)
+                        </label>
+                        <span className="stepper-step__status stepper-step__status--optional">
+                          Optional
+                        </span>
+                      </div>
+                      <FileUpload
+                        id="resume"
+                        label=""
+                        statusText=""
+                        hideHeader
+                        file={resume}
+                        onFileSelect={handleResumeSelect}
+                        onFileRemove={handleResumeRemove}
+                        error={errors.resume}
+                        disabled={loading}
+                      />
+                    </div>
                   </div>
                 </div>
-
-                {/* Step 2: About You */}
-                <div className="stepper-step">
-                  <div className="stepper-step__timeline">
-                    <div className="stepper-step__badge">2</div>
-                    <div className="stepper-step__line" />
-                  </div>
-                  <div className="stepper-step__content">
-                    <div className="stepper-step__header">
-                      <label htmlFor="selfDescription" className="stepper-step__label">
-                        About you
-                      </label>
-                      <span className="stepper-step__status">Required</span>
+              ) : (
+                <div className="stepper-steps-wrapper">
+                  {/* Step 1: Job Description */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">1</div>
+                      <div className="stepper-step__line" />
                     </div>
-                    <textarea
-                      id="selfDescription"
-                      name="selfDescription"
-                      rows={5}
-                      placeholder="Summarize your core skills, recent projects, and work experience..."
-                      value={formData.selfDescription}
-                      onChange={handleChange}
-                      disabled={loading}
-                      aria-invalid={Boolean(hasSubmitted && errors.selfDescription)}
-                      className={`stepper-step__textarea ${
-                        hasSubmitted && errors.selfDescription
-                          ? "stepper-step__textarea--error"
-                          : ""
-                      }`}
-                    />
-                    {hasSubmitted && errors.selfDescription && (
-                      <p className="stepper-step__error-text" role="alert">
-                        {errors.selfDescription}
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="jobDescription" className="stepper-step__label">
+                          {mode === "voice" ? "Target role / job description" : "Job description"}
+                        </label>
+                        <span className="stepper-step__status">Required</span>
+                      </div>
+                      <textarea
+                        id="jobDescription"
+                        name="jobDescription"
+                        rows={mode === "voice" ? 3 : 4}
+                        placeholder={
+                          mode === "voice"
+                            ? "e.g., Full Stack Developer (React, Node.js, MongoDB) — or paste the full JD..."
+                            : "Paste the role requirements, responsibilities, and qualifications..."
+                        }
+                        value={formData.jobDescription}
+                        onChange={handleChange}
+                        disabled={loading}
+                        aria-invalid={Boolean(hasSubmitted && errors.jobDescription)}
+                        className={`stepper-step__textarea ${
+                          hasSubmitted && errors.jobDescription
+                            ? "stepper-step__textarea--error"
+                            : ""
+                        }`}
+                      />
+                      {hasSubmitted && errors.jobDescription && (
+                        <p className="stepper-step__error-text" role="alert">
+                          {errors.jobDescription}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 2: About You */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">2</div>
+                      <div className="stepper-step__line" />
+                    </div>
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="selfDescription" className="stepper-step__label">
+                          About you
+                        </label>
+                        <span className="stepper-step__status">Required</span>
+                      </div>
+                      <textarea
+                        id="selfDescription"
+                        name="selfDescription"
+                        rows={4}
+                        placeholder="Summarize your core skills, recent projects, and work experience..."
+                        value={formData.selfDescription}
+                        onChange={handleChange}
+                        disabled={loading}
+                        aria-invalid={Boolean(hasSubmitted && errors.selfDescription)}
+                        className={`stepper-step__textarea ${
+                          hasSubmitted && errors.selfDescription
+                            ? "stepper-step__textarea--error"
+                            : ""
+                        }`}
+                      />
+                      {hasSubmitted && errors.selfDescription && (
+                        <p className="stepper-step__error-text" role="alert">
+                          {errors.selfDescription}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 3: Resume */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">3</div>
+                      <div className="stepper-step__line" />
+                    </div>
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="resume" className="stepper-step__label">
+                          Resume (PDF for strength audit)
+                        </label>
+                        <span className="stepper-step__status stepper-step__status--optional">
+                          Optional
+                        </span>
+                      </div>
+                      <FileUpload
+                        id="resume"
+                        label=""
+                        statusText=""
+                        hideHeader
+                        file={resume}
+                        onFileSelect={handleResumeSelect}
+                        onFileRemove={handleResumeRemove}
+                        error={errors.resume}
+                        disabled={loading}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Step 4: Project Link(s) */}
+                  <div className="stepper-step">
+                    <div className="stepper-step__timeline">
+                      <div className="stepper-step__badge">4</div>
+                    </div>
+                    <div className="stepper-step__content">
+                      <div className="stepper-step__header">
+                        <label htmlFor="projectLinks" className="stepper-step__label">
+                          Project link(s)
+                        </label>
+                        <span className="stepper-step__status stepper-step__status--optional">
+                          Optional
+                        </span>
+                      </div>
+                      <textarea
+                        id="projectLinks"
+                        name="projectLinks"
+                        rows={2}
+                        placeholder="Paste GitHub repo or live demo URL(s) to get 10 project-specific questions..."
+                        value={formData.projectLinks}
+                        onChange={handleChange}
+                        disabled={loading}
+                        aria-invalid={Boolean(hasSubmitted && errors.projectLinks)}
+                        className={`stepper-step__textarea stepper-step__textarea--compact ${
+                          hasSubmitted && errors.projectLinks
+                            ? "stepper-step__textarea--error"
+                            : ""
+                        }`}
+                      />
+                      <p className="stepper-step__helper">
+                        GitHub repos or live URLs (separate multiple links with a comma or new line).
                       </p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Step 3: Resume */}
-                <div className="stepper-step">
-                  <div className="stepper-step__timeline">
-                    <div className="stepper-step__badge">3</div>
-                  </div>
-                  <div className="stepper-step__content">
-                    <div className="stepper-step__header">
-                      <label htmlFor="resume" className="stepper-step__label">
-                        Resume
-                      </label>
-                      <span className="stepper-step__status stepper-step__status--optional">
-                        Optional
-                      </span>
+                      {hasSubmitted && errors.projectLinks && (
+                        <p className="stepper-step__error-text" role="alert">
+                          {errors.projectLinks}
+                        </p>
+                      )}
                     </div>
-                    <FileUpload
-                      id="resume"
-                      label=""
-                      statusText=""
-                      hideHeader
-                      file={resume}
-                      onFileSelect={handleResumeSelect}
-                      onFileRemove={handleResumeRemove}
-                      error={errors.resume}
-                      disabled={loading}
-                    />
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* General Submission Error */}
               {errors.general && (
                 <Alert variant="danger">{errors.general}</Alert>
               )}
 
-              {/* Primary CTA Button: Full-width solid #6495ED button */}
               <Button
                 type="submit"
                 variant="primary"
@@ -316,7 +619,17 @@ const Home = () => {
                 loading={loading}
                 disabled={loading}
               >
-                {loading ? "Preparing interview questions..." : "Start practice interview"}
+                {loading
+                  ? mode === "project"
+                    ? "Analyzing project link..."
+                    : mode === "voice"
+                    ? "Starting AI Voice Tutor..."
+                    : "Preparing interview & resume audit..."
+                  : mode === "project"
+                  ? "Generate 10 project questions"
+                  : mode === "voice"
+                  ? "Start AI Voice Interview"
+                  : "Start practice interview"}
               </Button>
             </form>
           </div>

@@ -3,6 +3,9 @@ import { InterviewContext } from "../interview.context";
 
 import {
     generateInterviewReport,
+    generateProjectReport,
+    addProjectLinksToReport,
+    fetchTopicQuestions,
     getInterviewReportById,
     getAllInterviewReports,
     generateResumePdf,
@@ -204,6 +207,62 @@ const generateReport = useCallback(
         []
     );
 
+    const generateFromProject = useCallback(
+        async (payload) => {
+            setLoading(true);
+            setError(null);
+
+            try {
+                const response = await generateProjectReport(payload);
+                if (!response || !response.interviewReport) {
+                    throw new Error("Project report was not returned by server.");
+                }
+                setReport(response.interviewReport);
+                return response;
+            } catch (error) {
+                console.error("Generate project report error:", error);
+                const message =
+                    error?.response?.data?.message ||
+                    error?.message ||
+                    "Failed to analyze project link.";
+                setError(message);
+                throw error;
+            } finally {
+                setLoading(false);
+            }
+        },
+        [setError, setLoading, setReport]
+    );
+
+    const attachProjectLinks = useCallback(
+        async (interviewId, projectLinks) => {
+            const response = await addProjectLinksToReport({
+                interviewId,
+                projectLinks,
+            });
+            if (response?.interviewReport) {
+                setReport(response.interviewReport);
+            }
+            return response;
+        },
+        [setReport]
+    );
+
+    const loadTopicQuestions = useCallback(
+        async (interviewId, topic, forceRefresh = false) => {
+            const response = await fetchTopicQuestions({
+                interviewId,
+                topic,
+                forceRefresh,
+            });
+            if (response?.interviewReport) {
+                setReport(response.interviewReport);
+            }
+            return response;
+        },
+        [setReport]
+    );
+
     return {
         loading,
         report,
@@ -211,6 +270,9 @@ const generateReport = useCallback(
         error,
 
         generateReport,
+        generateFromProject,
+        attachProjectLinks,
+        loadTopicQuestions,
         getReportById,
         getReports,
         downloadResume,
